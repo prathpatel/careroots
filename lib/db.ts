@@ -3,10 +3,14 @@ import type { Prisma } from "../generated/prisma/client"
 import { db } from "./prisma"
 import { indiaDate, specialties, type DirectoryData, type Entry, type Provider } from "./model"
 import samples from "./examples"
+import { sitePreview } from "./site"
 export { db }
 export const preview = process.env.NODE_ENV !== "production"
 export const intakeOpen =
-  preview || (process.env.ENABLE_INTAKE === "true" && !!process.env.SITE_URL?.startsWith("https://"))
+  preview ||
+  (!sitePreview &&
+    process.env.ENABLE_INTAKE === "true" &&
+    !!process.env.SITE_URL?.startsWith("https://"))
 export const whatsapp = /^\d{8,15}$/.test(process.env.WHATSAPP_NUMBER || "")
   ? "https://wa.me/" + process.env.WHATSAPP_NUMBER
   : ""

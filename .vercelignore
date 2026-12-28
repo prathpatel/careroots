@@ -3,3 +3,14 @@
 supabase/.temp
 test-results
 playwright-report
+.next*
+.agents
+.aws
+.codex
+generated
+docs
+output
+tests
+scripts
+playwright.config.ts
+*.tsbuildinfo

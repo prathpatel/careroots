@@ -2,6 +2,7 @@ import Header, { Brand } from "@/components/header"
 import Link from "next/link"
 import { directory } from "@/lib/db"
 import { pages } from "@/lib/copy"
+import { sitePreview } from "@/lib/site"
 export const dynamic = "force-dynamic"
 export default async function SiteLayout({ children }: { children: React.ReactNode }) {
   return (
@@ -9,6 +10,11 @@ export default async function SiteLayout({ children }: { children: React.ReactNo
       <a href="#main" className="skip">
         Skip to content
       </a>
+      {sitePreview && (
+        <div className="previewNotice">
+          <strong>CareRoots preview</strong> · Visit enquiries and bookings are closed.
+        </div>
+      )}
       <Header services={(await directory()).services} />
       <main id="main">{children}</main>
       <footer>

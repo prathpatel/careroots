@@ -9,3 +9,4 @@ playwright-report/
 next-env.d.ts
 /generated/prisma/
 supabase/.temp/
+.vercel

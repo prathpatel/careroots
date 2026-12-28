@@ -3,7 +3,8 @@ import { notFound } from "next/navigation"
 import { MessageCircle, Mail, ArrowRight } from "lucide-react"
 import { type Query, isKind } from "@/lib/model"
 import { articles, pages } from "@/lib/copy"
-import { directory, whatsapp, contactEmail, preview } from "@/lib/db"
+import { directory, whatsapp, contactEmail, preview, intakeOpen } from "@/lib/db"
+import { sitePreview } from "@/lib/site"
 import { content } from "@/lib/content"
 import { CTA, Packages, Questions, Specialties, Steps } from "@/components/sections"
 import { Directory } from "@/components/directory"
@@ -126,14 +127,25 @@ export default async function Section({ params, searchParams }: Props) {
         )}
         {section === "contact" && (
           <div className="prose">
-            <h2>Speak with a coordinator</h2>
-            <p>
-              Leave your contact details and preferred time. Choose English, Gujarati or Hindi for your
-              conversation.
-            </p>
-            <Link href="/plan" className="btn">
-              Request a call <ArrowRight size={18} />
-            </Link>
+            {intakeOpen ? (
+              <>
+                <h2>Speak with a coordinator</h2>
+                <p>
+                  Leave your contact details and preferred time. Choose English, Gujarati or Hindi for
+                  your conversation.
+                </p>
+                <Link href="/plan" className="btn">
+                  Request a call <ArrowRight size={18} />
+                </Link>
+              </>
+            ) : (
+              <>
+                <h2>Call requests are closed</h2>
+                <Link href="/how-it-works" className="textLink">
+                  Learn how coordination works <ArrowRight size={18} />
+                </Link>
+              </>
+            )}
             {contactEmail && (
               <a className="textLink" href={"mailto:" + contactEmail}>
                 <Mail size={18} />
@@ -157,6 +169,9 @@ export default async function Section({ params, searchParams }: Props) {
         )}
         {Object.hasOwn(pages, section) && (
           <article className="prose">
+            {sitePreview && !["about", "verification"].includes(section) && (
+              <p className="notice">Draft for review. Online enquiries are closed.</p>
+            )}
             {preview && !["about", "verification"].includes(section) && (
               <p className="notice">Draft for review. This preview is for test enquiries only.</p>
             )}

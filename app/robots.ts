@@ -1,7 +1,7 @@
 import type { MetadataRoute } from "next"
+import { allowIndexing } from "@/lib/site"
 export default function robots(): MetadataRoute.Robots {
-  if (process.env.NODE_ENV !== "production" || !process.env.SITE_URL)
-    return { rules: { userAgent: "*", disallow: "/" } }
+  if (!allowIndexing) return { rules: { userAgent: "*", disallow: "/" } }
   return {
     rules: { userAgent: "*", allow: "/", disallow: ["/admin", "/api/", "/plan"] },
     sitemap: process.env.SITE_URL + "/sitemap.xml",

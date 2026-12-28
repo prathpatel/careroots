@@ -58,7 +58,15 @@ The ignored file `.env.production.local` contains the restricted DATABASE_URL, S
 
 For production-mode staff provisioning, run `npm run staff:add -- username admin production` from a trusted terminal with both files available. Use an individual username. This inserts a real staff identity. Enrol the authenticator privately. Staff authentication remains application-managed with MFA. No default hosted staff accounts are created.
 
-### Deployment boundary
+### Public preview on Vercel
+
+[CareRoots](https://careroots.vercel.app) was published from this workspace using the Vercel CLI to the `care-roots/careroots` project. The first deployment used Node 24 and Mumbai functions. GitHub auto-deploy was not configured. For approved updates, check the project, review `vercel deploy --prod --dry`, then publish with `vercel deploy --prod --scope care-roots`. Changes to hosted environment variables require a new deployment.
+
+Keep the restricted `DATABASE_URL` and the existing `STAFF_ENCRYPTION_KEY` in production-only secrets. The preview uses `SITE_URL=https://careroots.vercel.app`, `SITE_PREVIEW=true` and `ENABLE_INTAKE=false`. It uses the hosted directory and shows a notice. Search engines are asked to skip the site. Anyone with the URL can view public pages.
+
+Before launching commercially, confirm an appropriate hosting plan and complete the release checks in the PRD. Set `SITE_PREVIEW=false` only when the pages are ready for indexing. Intake requires a separate decision to set `ENABLE_INTAKE=true`. After deployment, verify the public domain, directory and enquiry status.
+
+### Hosting requirements
 
 Use `npm run build` and `npm start` for a local production-mode check with Supabase. This does not publish the site. For hosting, inject production secrets using the host's secret manager, supply an approved HTTPS SITE_URL without a trailing slash, and package the certificate. Never point development or tests at the hosted database.
 

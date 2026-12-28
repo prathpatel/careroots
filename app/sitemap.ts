@@ -1,11 +1,12 @@
 import type { MetadataRoute } from "next"
-import { directory, preview } from "@/lib/db"
+import { directory } from "@/lib/db"
+import { allowIndexing } from "@/lib/site"
 import { providerPath } from "@/lib/model"
 import { pages, articles } from "@/lib/copy"
 export const dynamic = "force-dynamic"
 export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   const base = process.env.SITE_URL
-  if (!base || preview) return []
+  if (!base || !allowIndexing) return []
   const { providers, services } = await directory()
   return [
     "/",
