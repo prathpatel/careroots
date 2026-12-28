@@ -1,0 +1,445 @@
+import Link from "next/link"
+import { Brand } from "@/components/header"
+import { db, entries, preview, audit } from "@/lib/db"
+import { content } from "@/lib/content"
+import { staff, usernames } from "@/lib/staff"
+import { type Details, countries } from "@/lib/enquiry"
+import {
+  type Query,
+  type Entry,
+  param,
+  cities,
+  specialties,
+  label,
+  stages,
+  indiaDate,
+} from "@/lib/model"
+import { login, logout, retry, saveContent, saveProvider, updateCase } from "./actions"
+import "./admin.css"
+
+export const metadata = { title: "Staff workspace", robots: { index: false, follow: false } }
+export const dynamic = "force-dynamic"
+const errors: Record<string, string> = {
+  login: "Unable to sign in. Check your credentials and authenticator code, or wait before retrying.",
+  invalid: "Check all fields before saving. At least one specialty is required for a provider.",
+  conflict: "The enquiry changed or is unavailable. Open it again to see the latest status.",
+  review:
+    "Saved as a draft. Publication requires a completed review, current dates, source, identifier and affiliation or facility contact details.",
+}
+type User = { username: string; admin: boolean }
+function CaseList({ user, query }: { user: User; query: Query }) {
+  const status = param(query.status)
+  const cases = db()
+    .prepare(
+      "SELECT reference,created,status,assigned,nextAction FROM enquiries WHERE (?=1 OR assigned=?) AND (?='' OR status=?) ORDER BY created DESC",
+    )
+    .all(Number(user.admin), user.username, status, status)
+  audit(user.username, "viewed inbox")
+  return (
+    <>
+      <div className="sectionHead">
+        <h2>Enquiries ({cases.length})</h2>
+        <form action="/admin" className="fields inline">
+          <select name="status" defaultValue={status} aria-label="Status filter">
+            <option value="">All stages</option>
+            {stages.map((s) => (
+              <option key={s}>{s}</option>
+            ))}
+          </select>
+          <button className="btn small">Filter</button>
+        </form>
+      </div>
+      {!cases.length ? (
+        <div className="panel">
+          <h3>No enquiries here yet</h3>
+          <p>
+            {user.admin
+              ? "New visit requests arrive in this inbox."
+              : "Your assigned enquiries will appear here."}
+          </p>
+        </div>
+      ) : (
+        <div className="panel list">
+          {cases.map((r) => (
+            <Link prefetch={false} key={String(r.reference)} href={"/admin?case=" + r.reference}>
+              <div>
+                <strong>{String(r.reference)}</strong>
+                <p>
+                  {String(r.created).slice(0, 10)} · {r.assigned || "Unassigned"}
+                </p>
+              </div>
+              <span>{r.nextAction ? "Next " + r.nextAction : ""}</span>
+              <span className="tag verified">{r.status}</span>
+            </Link>
+          ))}
+        </div>
+      )}
+    </>
+  )
+}
+function CaseDetail({ user, id }: { user: User; id: string }) {
+  const row = db()
+    .prepare(
+      "SELECT enquiries.*, notifications.state FROM enquiries LEFT JOIN notifications USING(reference) WHERE reference=? AND (?=1 OR assigned=?)",
+    )
+    .get(id, Number(user.admin), user.username)
+  if (!row) return <p>Enquiry unavailable.</p>
+  audit(user.username, "viewed enquiry", id)
+  const d: Details = JSON.parse(String(row.details))
+  const consent = JSON.parse(String(row.consent))
+  const details = [
+    ["Name", d.name],
+    ["Country", countries.find((c) => c.code === d.country)?.name],
+    ["Email", d.email],
+    ["Phone", d.phone ? d.dial + " " + d.phone : ""],
+    ["Contact", d.channel + " · " + d.language],
+    ["Best time", d.time + " · " + d.timezone],
+    ["Service", label(d.service) || "Undecided"],
+    ["Provider", d.providerName],
+    ["City", d.city || "Any"],
+    ["Arrival", d.arrival],
+    ["Consent", consent.text + " (" + consent.version + ", " + consent.at + ")"],
+    ["Staff email", row.state],
+  ]
+  return (
+    <>
+      <div className="sectionHead">
+        <h2>{id}</h2>
+        <Link className="textLink" href="/admin">
+          Back to inbox
+        </Link>
+      </div>
+      <div className="split">
+        <dl className="panel facts">
+          {details
+            .filter(([, v]) => v)
+            .map(([name, value]) => (
+              <div key={String(name)}>
+                <dt>{name}</dt>
+                <dd>{value}</dd>
+              </div>
+            ))}
+        </dl>
+        <div>
+          {row.status === "Withdrawn" ? (
+            <div className="notice">Consent withdrawn. Do not contact this person.</div>
+          ) : (
+            <form action={updateCase} className="panel fields">
+              <h3>Coordinate visit</h3>
+              <input type="hidden" name="reference" value={id} />
+              <input type="hidden" name="version" value={String(row.version)} />
+              {user.admin && (
+                <label>
+                  Assigned to
+                  <select name="assigned" defaultValue={String(row.assigned)}>
+                    <option value="">Unassigned</option>
+                    {usernames().map((n) => (
+                      <option key={n}>{n}</option>
+                    ))}
+                  </select>
+                </label>
+              )}
+              <label>
+                Stage
+                <select name="status" defaultValue={String(row.status)}>
+                  {stages.map((s) => (
+                    <option key={s}>{s}</option>
+                  ))}
+                </select>
+              </label>
+              <label>
+                Next action date
+                <input type="date" name="nextAction" defaultValue={String(row.nextAction)} />
+              </label>
+              <p className="fine">Withdrawn permanently stops coordination for this enquiry.</p>
+              <button className="btn">Save changes</button>
+            </form>
+          )}
+          {user.admin && ["failed", "queued"].includes(String(row.state)) && (
+            <form action={retry}>
+              <input type="hidden" value={id} name="reference" />
+              <button className="textLink spaced">Retry staff notification</button>
+            </form>
+          )}
+        </div>
+      </div>
+    </>
+  )
+}
+function ProviderEdit({ p }: { p?: Entry }) {
+  const field = (name: keyof Entry, title: string, required = false, max = 100, type = "text") => (
+    <label>
+      {title}
+      <input
+        name={name}
+        required={required}
+        maxLength={max}
+        type={type}
+        defaultValue={String(p?.[name] || "")}
+      />
+    </label>
+  )
+  return (
+    <form className="panel fields formGrid" action={saveProvider}>
+      <h2 className="wide">{p ? "Edit provider" : "New provider"}</h2>
+      <input type="hidden" name="id" value={p?.id || ""} />
+      <label>
+        Directory
+        <select name="kind" defaultValue={p?.kind}>
+          {(!p || p.kind === "doctors") && <option value="doctors">Doctors</option>}
+          {(!p || p.kind === "hospitals") && <option value="hospitals">Hospitals</option>}
+        </select>
+      </label>
+      {field("name", "Name", true, 90)}
+      <label>
+        City
+        <select name="city" defaultValue={p?.city}>
+          {cities.map((c) => (
+            <option key={c}>{c}</option>
+          ))}
+        </select>
+      </label>
+      {field("languages", "Languages", true)}
+      {field("qualification", "Qualifications or facilities", true, 250)}
+      {field("affiliation", "Hospital affiliation for doctors")}
+      {field("address", "Facility address", false, 220)}
+      {field("contact", "Public facility contact", false, 120)}
+      <label>
+        Consultation methods
+        <select name="methods" defaultValue={p?.methods}>
+          <option>In person</option>
+          <option>Online</option>
+          <option>In person, Online</option>
+        </select>
+      </label>
+      {field("fee", "Published fee and currency")}
+      <label>
+        Availability
+        <select name="availability" defaultValue={p?.availability}>
+          <option>By request</option>
+          <option>Weekdays</option>
+          <option>Weekends</option>
+          <option>Weekdays and weekends</option>
+        </select>
+      </label>
+      <label className="wide">
+        Biography or facility description
+        <textarea
+          required
+          minLength={10}
+          maxLength={1500}
+          name="description"
+          defaultValue={p?.description}
+        />
+      </label>
+      <fieldset className="wide">
+        <legend>Specialties</legend>
+        {specialties.map((s) => (
+          <label className="check" key={s.slug}>
+            <input
+              type="checkbox"
+              name="services"
+              value={s.slug}
+              defaultChecked={p?.services.includes(s.slug)}
+            />
+            {s.name}
+          </label>
+        ))}
+      </fieldset>
+      <h3 className="wide">Verification and publication</h3>
+      {field("registration", "Registration or facility ID", false, 120)}
+      {field("source", "Public verification source (HTTPS)", false, 500, "url")}
+      {field("checked", "Checked on", false, 10, "date")}
+      {field("expires", "Check valid through", false, 10, "date")}
+      <label>
+        Status
+        <select name="status" defaultValue={p?.status}>
+          <option>draft</option>
+          <option>published</option>
+          <option>inactive</option>
+        </select>
+      </label>
+      <label className="check">
+        <input type="checkbox" name="confirmed" />I reviewed all credentials, claims and permission to
+        list this provider.
+      </label>
+      <button className="btn">Save profile</button>
+      <Link className="textLink" href="/admin?tab=providers">
+        Cancel
+      </Link>
+    </form>
+  )
+}
+function ProviderList({ edit }: { edit: string }) {
+  const all = entries()
+  if (edit) return <ProviderEdit p={all.find((p) => p.id === edit)} />
+  return (
+    <>
+      <div className="sectionHead">
+        <h2>Provider reviews</h2>
+        <Link href="/admin?tab=providers&edit=new" className="btn small">
+          Add provider
+        </Link>
+      </div>
+      <div className="panel list">
+        {!all.length && <p>No providers have been added. Example profiles are excluded from review.</p>}
+        {all.map((p) => (
+          <Link key={p.id} href={"/admin?tab=providers&edit=" + p.id}>
+            {p.name} · {p.city}
+            <span className="tag">
+              {p.status === "published" && p.expires < indiaDate() ? "expired" : p.status}
+            </span>
+          </Link>
+        ))}
+      </div>
+    </>
+  )
+}
+function Content({ edit }: { edit: string }) {
+  const all = content()
+  if (Object.hasOwn(all, edit))
+    return (
+      <form action={saveContent} className="panel fields">
+        <h2>Edit page</h2>
+        <input type="hidden" name="slug" value={edit} />
+        <label>
+          Title
+          <input name="title" maxLength={120} required defaultValue={all[edit].title} />
+        </label>
+        <label>
+          Body
+          <textarea name="body" rows={12} maxLength={12000} required defaultValue={all[edit].body} />
+        </label>
+        <p>Changes are public immediately. Publish only approved copy.</p>
+        <button className="btn">Save page</button>
+      </form>
+    )
+  return (
+    <div className="panel list">
+      {Object.entries(all).map(([slug, c]) => (
+        <Link key={slug} href={"/admin?tab=content&edit=" + slug}>
+          {c.title}
+          <span className="textLink">Edit</span>
+        </Link>
+      ))}
+    </div>
+  )
+}
+function History({ user }: { user: User }) {
+  audit(user.username, "viewed audit log")
+  return (
+    <div className="panel list">
+      <h2>Latest 100 events</h2>
+      {db()
+        .prepare("SELECT * FROM audit ORDER BY id DESC LIMIT 100")
+        .all()
+        .map((r) => (
+          <div key={String(r.id)}>
+            <p>
+              {r.at} UTC · {r.actor}
+            </p>
+            {r.event} {r.subject}
+          </div>
+        ))}
+    </div>
+  )
+}
+export default async function Admin({ searchParams }: { searchParams: Promise<Query> }) {
+  const user = await staff()
+  const q = await searchParams
+  const tab = user?.admin ? param(q.tab) : ""
+  const error = param(q.error)
+  return (
+    <main className="staff">
+      <div className="wrap">
+        <div className="sectionHead">
+          <Brand />
+          {user && (
+            <form action={logout}>
+              {user.username} · <button className="textLink">Sign out</button>
+            </form>
+          )}
+        </div>
+        {user ? (
+          <>
+            <h1>Staff workspace</h1>
+            <nav>
+              {["Enquiries", ...(user.admin ? ["Providers", "Content", "Audit"] : [])].map((key, i) => (
+                <Link
+                  key={key}
+                  prefetch={false}
+                  href={i ? "/admin?tab=" + key.toLowerCase() : "/admin"}
+                  className={tab === (i ? key.toLowerCase() : "") ? "active" : ""}
+                >
+                  {key}
+                </Link>
+              ))}
+            </nav>
+            {Object.hasOwn(errors, error) && (
+              <p role="alert" className="error">
+                {errors[error]}
+              </p>
+            )}
+            {q.saved && (
+              <p role="status" className="notice">
+                Changes saved.
+              </p>
+            )}
+            {tab === "providers" ? (
+              <ProviderList edit={param(q.edit)} />
+            ) : tab === "content" ? (
+              <Content edit={param(q.edit)} />
+            ) : tab === "audit" ? (
+              <History user={user} />
+            ) : q.case ? (
+              <CaseDetail user={user} id={param(q.case)} />
+            ) : (
+              <CaseList user={user} query={q} />
+            )}
+          </>
+        ) : (
+          <form action={login} className="panel fields login">
+            <h1>Staff sign in</h1>
+            {error && (
+              <p className="error" role="alert">
+                {errors.login}
+              </p>
+            )}
+            <label>
+              Username
+              <input name="username" autoComplete="username" required maxLength={31} />
+            </label>
+            <label>
+              Password
+              <input
+                name="password"
+                type="password"
+                autoComplete="current-password"
+                required
+                maxLength={128}
+              />
+            </label>
+            <label>
+              Authenticator code
+              <input
+                name="code"
+                inputMode="numeric"
+                pattern="[0-9]{6}"
+                autoComplete="one-time-code"
+                required
+                maxLength={6}
+              />
+            </label>
+            <button className="btn">Sign in</button>
+            {preview && !usernames().length && (
+              <p className="fine">
+                For a local test account, run <code>npm run staff:add -- manager admin</code> in the
+                project folder.
+              </p>
+            )}
+          </form>
+        )}
+      </div>
+    </main>
+  )
+}

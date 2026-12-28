@@ -1,0 +1,78 @@
+.staff {
+  background: #f2f8f7;
+  min-height: 100vh;
+  padding: 35px 0 80px;
+}
+.staff .wrap {
+  max-width: 1050px;
+}
+.staff .login {
+  max-width: 450px;
+  margin: 8vh auto;
+  padding: 32px;
+}
+.staff h1 {
+  font-size: 35px;
+}
+.staff h2 {
+  font-size: 25px;
+}
+.staff nav {
+  margin: 18px 0 32px;
+  display: flex;
+  flex-wrap: wrap;
+  border-bottom: 1px solid var(--line);
+}
+.staff nav a {
+  padding: 12px 16px;
+  font-weight: 550;
+  font-size: 15px;
+}
+.staff nav a.active {
+  border-bottom: 2px solid var(--teal);
+  color: var(--teal);
+}
+.staff .inline {
+  grid-template-columns: 1fr auto;
+  gap: 10px;
+}
+.staff .list > * {
+  display: flex;
+  justify-content: space-between;
+  padding: 16px 0;
+  gap: 14px;
+  align-items: center;
+  flex-wrap: wrap;
+  overflow-wrap: anywhere;
+}
+.staff .list > * + * {
+  border-top: 1px solid var(--line);
+}
+.staff .list a:hover {
+  color: var(--teal);
+}
+.staff .notice,
+.staff .error {
+  margin-bottom: 20px;
+}
+.staff fieldset {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+  gap: 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 20px;
+  min-width: 0;
+}
+@media (max-width: 600px) {
+  .staff nav a {
+    padding: 9px 7px;
+    font-size: 13px;
+  }
+  .staff .login {
+    padding: 20px;
+  }
+  .staff .sectionHead {
+    font-size: 13px;
+  }
+}
