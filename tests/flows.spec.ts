@@ -4,10 +4,14 @@ import { TOTP } from "otpauth"
 import { randomUUID } from "node:crypto"
 
 function provision(name: string, role: string) {
-  const output = execFileSync(process.execPath, ["scripts/add-staff.mjs", name, role], {
-    encoding: "utf8",
-    env: { ...process.env, DATA_DIR: process.env.CARE_TEST_DIR },
-  })
+  const output = execFileSync(
+    process.execPath,
+    ["--import", "tsx", "scripts/add-staff.ts", name, role],
+    {
+      encoding: "utf8",
+      env: { ...process.env, CARE_E2E: "1" },
+    },
+  )
   const password = output.match(/Password: (\S+)/)![1]
   const secret = output.match(/key: (\S+)/)![1]
   return async (page: Page) => {
@@ -16,7 +20,7 @@ function provision(name: string, role: string) {
     await page.getByLabel("Password").fill(password)
     await page.getByLabel("Authenticator code").fill(new TOTP({ secret }).generate())
     await page.getByRole("button", { name: "Sign in" }).click()
-    await expect(page.getByText("Staff workspace")).toBeVisible()
+    await expect(page.getByRole("heading", { name: "Staff workspace" })).toBeVisible()
   }
 }
 test("doctor search to consent, assignment, follow-up and audit", async ({ page, browser }) => {
@@ -66,6 +70,10 @@ test("doctor search to consent, assignment, follow-up and audit", async ({ page,
   await expect(page.getByText(/case Follow-up/)).toBeVisible()
   await page.getByText("Sign out").click()
   await expect(page.getByRole("heading", { name: "Staff sign in" })).toBeVisible()
+  await second.getByLabel("Stage").selectOption("Withdrawn")
+  await second.getByText("Save changes").click()
+  await expect(second.getByText(/Consent withdrawn/)).toBeVisible()
+  await expect(second.getByLabel("Stage")).toHaveCount(0)
   await second.close()
   expect(problems).toEqual([])
 })
@@ -122,10 +130,8 @@ test("invalid intake and idempotent retries", async ({ request, baseURL }) => {
   ]) {
     expect((await post(invalid)).status()).toBe(422)
   }
-  const first = await post({})
-  expect(first.status()).toBe(201)
-  const second = await post({})
-  expect(second.status()).toBe(200)
+  const [first, second] = await Promise.all([post({}), post({})])
+  expect([first.status(), second.status()].sort()).toEqual([200, 201])
   expect(await first.json()).toEqual(await second.json())
   expect((await post({ name: "Changed" })).status()).toBe(409)
 })
@@ -135,10 +141,21 @@ test("profile requires evidence, publishes and deactivates, editor saves public 
   await provision("editor", "admin")(page)
   await page.getByText("Providers").click()
   await page.getByText("Add provider").click()
+  await page.getByRole("combobox", { name: "Directory", exact: true }).selectOption("hospitals")
+  await page.getByLabel("Name", { exact: true }).fill("Draft Test Hospital")
+  await page.getByLabel("Languages").fill("Hindi")
+  await page.getByLabel("Qualifications or facilities").fill("Example facilities")
+  await page.getByLabel("Biography or facility description").fill("A draft entry only.")
+  await page.getByLabel("Dentistry").check()
+  await page.getByText("Save profile").click()
+  await expect(page.getByText("Changes saved.")).toBeVisible()
+  await page.getByText("Add provider").click()
   await page.getByLabel("Name", { exact: true }).fill("Test Clinician")
   await page.getByLabel("Languages").fill("Hindi")
   await page.getByLabel("Qualifications or facilities").fill("Example")
-  await page.getByLabel("Hospital affiliation for doctors").fill("Example hospital")
+  await page
+    .getByRole("combobox", { name: "Link to a listed hospital" })
+    .selectOption({ label: "Draft Test Hospital · Ahmedabad" })
   await page.getByLabel("Biography or facility description").fill("A test entry only.")
   await page.getByLabel("Dentistry").check()
   await page.getByLabel("Status").selectOption("published")
@@ -154,6 +171,7 @@ test("profile requires evidence, publishes and deactivates, editor saves public 
   await expect(page.getByText("Changes saved.")).toBeVisible()
   await page.goto("/doctors?verified=on")
   await expect(page.getByText("Test Clinician")).toBeVisible()
+  await expect(page.getByText(/Draft Test Hospital/)).toHaveCount(0)
   await page.goto("/admin?tab=providers")
   await page.getByText(/Test Clinician/).click()
   await page.getByLabel("Status").selectOption("inactive")

@@ -35,6 +35,7 @@ function example(city: string, hospital: string, doctors: string[][]) {
       name: "Dr. " + name,
       services: [slug],
       affiliation: hospital,
+      hospitalId: base.id,
       qualification,
       availability: methods ? "Weekdays" : "By request",
       methods: methods || base.methods,

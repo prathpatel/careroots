@@ -20,16 +20,20 @@ const titles: Record<string, string> = {
   blog: "Planning guides",
   contact: "Contact us",
 }
-function titleFor(key: string) {
-  return Object.hasOwn(pages, key) ? content()[key].title : Object.hasOwn(titles, key) ? titles[key] : ""
+async function titleFor(key: string) {
+  return Object.hasOwn(pages, key)
+    ? (await content())[key].title
+    : Object.hasOwn(titles, key)
+      ? titles[key]
+      : ""
 }
 export async function generateMetadata({ params }: Props) {
   const { section } = await params
-  const title = titleFor(section)
+  const title = await titleFor(section)
   return {
     title,
     description: Object.hasOwn(pages, section)
-      ? content()[section].body.slice(0, 155)
+      ? (await content())[section].body.slice(0, 155)
       : title + " | Plan your healthcare visit to Gujarat from abroad with CareRoots.",
     alternates: { canonical: "/" + section },
   }
@@ -52,9 +56,9 @@ const costs = [
 export default async function Section({ params, searchParams }: Props) {
   const { section } = await params
   if (isKind(section)) return <Directory kind={section} filters={await searchParams} />
-  const title = titleFor(section)
+  const title = await titleFor(section)
   if (!title) notFound()
-  const copy = content()
+  const copy = await content()
   return (
     <>
       <div className="tint">
@@ -66,7 +70,7 @@ export default async function Section({ params, searchParams }: Props) {
         </div>
       </div>
       <section className="wrap block">
-        {section === "specialties" && <Specialties items={directory().services} />}
+        {section === "specialties" && <Specialties items={(await directory()).services} />}
         {section === "faqs" && <Questions />}
         {section === "pricing" && (
           <>

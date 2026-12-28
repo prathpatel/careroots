@@ -1,9 +1,9 @@
 import Link from "next/link"
 import { Brand } from "@/components/header"
-import { db, entries, preview, audit } from "@/lib/db"
+import { db, entries, preview, audit, dateOnly } from "@/lib/db"
 import { content } from "@/lib/content"
 import { staff, usernames } from "@/lib/staff"
-import { type Details, countries } from "@/lib/enquiry"
+import { countries } from "@/lib/enquiry"
 import {
   type Query,
   type Entry,
@@ -27,14 +27,20 @@ const errors: Record<string, string> = {
     "Saved as a draft. Publication requires a completed review, current dates, source, identifier and affiliation or facility contact details.",
 }
 type User = { username: string; admin: boolean }
-function CaseList({ user, query }: { user: User; query: Query }) {
+async function CaseList({ user, query }: { user: User; query: Query }) {
   const status = param(query.status)
-  const cases = db()
-    .prepare(
-      "SELECT reference,created,status,assigned,nextAction FROM enquiries WHERE (?=1 OR assigned=?) AND (?='' OR status=?) ORDER BY created DESC",
-    )
-    .all(Number(user.admin), user.username, status, status)
-  audit(user.username, "viewed inbox")
+  const cases = await db().patientCase.findMany({
+    where: { ...(user.admin ? {} : { assigned: user.username }), ...(status ? { status } : {}) },
+    select: {
+      reference: true,
+      assigned: true,
+      nextAction: true,
+      status: true,
+      enquiry: { select: { created: true } },
+    },
+    orderBy: { enquiry: { created: "desc" } },
+  })
+  await audit(user.username, "viewed inbox")
   return (
     <>
       <div className="sectionHead">
@@ -65,10 +71,10 @@ function CaseList({ user, query }: { user: User; query: Query }) {
               <div>
                 <strong>{String(r.reference)}</strong>
                 <p>
-                  {String(r.created).slice(0, 10)} · {r.assigned || "Unassigned"}
+                  {dateOnly(r.enquiry.created)} · {r.assigned || "Unassigned"}
                 </p>
               </div>
-              <span>{r.nextAction ? "Next " + r.nextAction : ""}</span>
+              <span>{r.nextAction ? "Next " + dateOnly(r.nextAction) : ""}</span>
               <span className="tag verified">{r.status}</span>
             </Link>
           ))}
@@ -77,16 +83,19 @@ function CaseList({ user, query }: { user: User; query: Query }) {
     </>
   )
 }
-function CaseDetail({ user, id }: { user: User; id: string }) {
-  const row = db()
-    .prepare(
-      "SELECT enquiries.*, notifications.state FROM enquiries LEFT JOIN notifications USING(reference) WHERE reference=? AND (?=1 OR assigned=?)",
-    )
-    .get(id, Number(user.admin), user.username)
+async function CaseDetail({ user, id }: { user: User; id: string }) {
+  const row = await db().patientCase.findFirst({
+    where: { reference: id, ...(user.admin ? {} : { assigned: user.username }) },
+    include: {
+      enquiry: { include: { notification: true, consents: { where: { accepted: true } } } },
+      history: { orderBy: { version: "desc" } },
+    },
+  })
   if (!row) return <p>Enquiry unavailable.</p>
-  audit(user.username, "viewed enquiry", id)
-  const d: Details = JSON.parse(String(row.details))
-  const consent = JSON.parse(String(row.consent))
+  await audit(user.username, "viewed enquiry", id)
+  const d = row.enquiry
+  const consent = d.consents[0]
+  const state = d.notification?.state ?? "disabled"
   const details = [
     ["Name", d.name],
     ["Country", countries.find((c) => c.code === d.country)?.name],
@@ -94,12 +103,12 @@ function CaseDetail({ user, id }: { user: User; id: string }) {
     ["Phone", d.phone ? d.dial + " " + d.phone : ""],
     ["Contact", d.channel + " · " + d.language],
     ["Best time", d.time + " · " + d.timezone],
-    ["Service", label(d.service) || "Undecided"],
+    ["Service", label(d.service || "") || "Undecided"],
     ["Provider", d.providerName],
     ["City", d.city || "Any"],
-    ["Arrival", d.arrival],
-    ["Consent", consent.text + " (" + consent.version + ", " + consent.at + ")"],
-    ["Staff email", row.state],
+    ["Arrival", dateOnly(d.arrival)],
+    ["Consent", consent.text + " (" + consent.version + ", " + consent.at.toISOString() + ")"],
+    ["Staff email", state],
   ]
   return (
     <>
@@ -131,9 +140,9 @@ function CaseDetail({ user, id }: { user: User; id: string }) {
               {user.admin && (
                 <label>
                   Assigned to
-                  <select name="assigned" defaultValue={String(row.assigned)}>
+                  <select name="assigned" defaultValue={row.assigned || ""}>
                     <option value="">Unassigned</option>
-                    {usernames().map((n) => (
+                    {(await usernames()).map((n) => (
                       <option key={n}>{n}</option>
                     ))}
                   </select>
@@ -149,13 +158,13 @@ function CaseDetail({ user, id }: { user: User; id: string }) {
               </label>
               <label>
                 Next action date
-                <input type="date" name="nextAction" defaultValue={String(row.nextAction)} />
+                <input type="date" name="nextAction" defaultValue={dateOnly(row.nextAction)} />
               </label>
               <p className="fine">Withdrawn permanently stops coordination for this enquiry.</p>
               <button className="btn">Save changes</button>
             </form>
           )}
-          {user.admin && ["failed", "queued"].includes(String(row.state)) && (
+          {user.admin && ["failed", "queued"].includes(String(state)) && (
             <form action={retry}>
               <input type="hidden" value={id} name="reference" />
               <button className="textLink spaced">Retry staff notification</button>
@@ -163,10 +172,24 @@ function CaseDetail({ user, id }: { user: User; id: string }) {
           )}
         </div>
       </div>
+      <section className="panel list spaced">
+        <h3>Case history</h3>
+        {row.history.map((h) => (
+          <div key={h.version}>
+            <p>
+              {h.at.toISOString().slice(0, 16).replace("T", " ")} UTC · {h.actor || "Website"}
+            </p>
+            <span>
+              {h.status} · {h.assigned || "Unassigned"}
+            </span>
+            {h.nextAction && <span>Next {dateOnly(h.nextAction)}</span>}
+          </div>
+        ))}
+      </section>
     </>
   )
 }
-function ProviderEdit({ p }: { p?: Entry }) {
+function ProviderEdit({ p, hospitals }: { p?: Entry; hospitals: Entry[] }) {
   const field = (name: keyof Entry, title: string, required = false, max = 100, type = "text") => (
     <label>
       {title}
@@ -201,7 +224,30 @@ function ProviderEdit({ p }: { p?: Entry }) {
       </label>
       {field("languages", "Languages", true)}
       {field("qualification", "Qualifications or facilities", true, 250)}
-      {field("affiliation", "Hospital affiliation for doctors")}
+      {(!p || p.kind === "doctors") && (
+        <>
+          <label>
+            Link to a listed hospital
+            <select name="hospitalId" defaultValue={p?.hospitalId || ""}>
+              <option value="">No linked hospital</option>
+              {hospitals.map((h) => (
+                <option value={h.id} key={h.id}>
+                  {h.name} · {h.city}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label>
+            Hospital affiliation for doctors (if unlisted)
+            <input
+              name="affiliation"
+              maxLength={100}
+              defaultValue={p?.hospitalId ? "" : p?.affiliation}
+            />
+          </label>
+        </>
+      )}
+      {p?.kind === "hospitals" && <input type="hidden" name="affiliation" value="" />}
       {field("address", "Facility address", false, 220)}
       {field("contact", "Public facility contact", false, 120)}
       <label>
@@ -270,9 +316,15 @@ function ProviderEdit({ p }: { p?: Entry }) {
     </form>
   )
 }
-function ProviderList({ edit }: { edit: string }) {
-  const all = entries()
-  if (edit) return <ProviderEdit p={all.find((p) => p.id === edit)} />
+async function ProviderList({ edit }: { edit: string }) {
+  const all = await entries()
+  if (edit)
+    return (
+      <ProviderEdit
+        hospitals={all.filter((h) => h.kind === "hospitals")}
+        p={all.find((p) => p.id === edit)}
+      />
+    )
   return (
     <>
       <div className="sectionHead">
@@ -295,8 +347,8 @@ function ProviderList({ edit }: { edit: string }) {
     </>
   )
 }
-function Content({ edit }: { edit: string }) {
-  const all = content()
+async function Content({ edit }: { edit: string }) {
+  const all = await content()
   if (Object.hasOwn(all, edit))
     return (
       <form action={saveContent} className="panel fields">
@@ -325,22 +377,19 @@ function Content({ edit }: { edit: string }) {
     </div>
   )
 }
-function History({ user }: { user: User }) {
-  audit(user.username, "viewed audit log")
+async function History({ user }: { user: User }) {
+  await audit(user.username, "viewed audit log")
   return (
     <div className="panel list">
       <h2>Latest 100 events</h2>
-      {db()
-        .prepare("SELECT * FROM audit ORDER BY id DESC LIMIT 100")
-        .all()
-        .map((r) => (
-          <div key={String(r.id)}>
-            <p>
-              {r.at} UTC · {r.actor}
-            </p>
-            {r.event} {r.subject}
-          </div>
-        ))}
+      {(await db().audit.findMany({ orderBy: { id: "desc" }, take: 100 })).map((r) => (
+        <div key={String(r.id)}>
+          <p>
+            {r.at.toISOString().slice(0, 19).replace("T", " ")} UTC · {r.actor}
+          </p>
+          {r.event} {r.subject}
+        </div>
+      ))}
     </div>
   )
 }
@@ -431,7 +480,7 @@ export default async function Admin({ searchParams }: { searchParams: Promise<Qu
               />
             </label>
             <button className="btn">Sign in</button>
-            {preview && !usernames().length && (
+            {preview && !(await usernames()).length && (
               <p className="fine">
                 For a local test account, run <code>npm run staff:add -- manager admin</code> in the
                 project folder.

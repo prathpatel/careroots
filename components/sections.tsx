@@ -9,7 +9,8 @@ import {
   MessagesSquare,
   Route,
 } from "lucide-react"
-import { faq, journey, packagesList } from "@/lib/copy"
+import { db } from "@/lib/db"
+import { faq, journey } from "@/lib/copy"
 import { providerPath, label, type Provider, type Specialty, type Kind } from "@/lib/model"
 import { SpecialtyIcon } from "./specialty-icon"
 
@@ -112,11 +113,12 @@ export function Featured({ items, kind }: { items: Provider[]; kind: Kind }) {
     </section>
   ) : null
 }
-export function Packages() {
+export async function Packages() {
+  const packagesList = await db().servicePackage.findMany({ orderBy: { position: "asc" } })
   return (
     <>
       <div className="three">
-        {packagesList.map(([title, copy]) => (
+        {packagesList.map(({ title, description: copy }) => (
           <article className="panel" key={title}>
             <h3>{title}</h3>
             <p>{copy}</p>

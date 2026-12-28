@@ -1,17 +1,15 @@
 import { db, preview } from "./db"
-
 export function emailReady() {
   return !preview && !!(process.env.RESEND_API_KEY && process.env.NOTIFY_FROM && process.env.NOTIFY_TO)
 }
-// Only notify staff about queue activity. Never pass the visitor's details to email.
+// Never send enquiry details to the email provider.
 export async function notify(reference: string) {
   if (!emailReady()) return
-  const claim = db()
-    .prepare(
-      "UPDATE notifications SET state='sending',attempts=attempts+1 WHERE reference=? AND state IN ('queued','failed')",
-    )
-    .run(reference)
-  if (!claim.changes) return
+  const claim = await db().notification.updateMany({
+    where: { reference, state: { in: ["failed", "queued"] } },
+    data: { state: "sending", attempts: { increment: 1 } },
+  })
+  if (!claim.count) return
   let sent = false
   try {
     const response = await fetch("https://api.resend.com/emails", {
@@ -31,9 +29,7 @@ export async function notify(reference: string) {
     })
     sent = response.ok
   } catch {
-    /* The inbox remains available when email delivery fails. */
+    /* Staff can retry a failed alert from the inbox. */
   }
-  db()
-    .prepare("UPDATE notifications SET state=? WHERE reference=?")
-    .run(sent ? "sent" : "failed", reference)
+  await db().notification.update({ where: { reference }, data: { state: sent ? "sent" : "failed" } })
 }

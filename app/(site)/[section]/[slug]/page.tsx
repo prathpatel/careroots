@@ -10,19 +10,19 @@ import { SpecialtyIcon } from "@/components/specialty-icon"
 
 type Params = { section: string; slug: string }
 type Props = { params: Promise<Params> }
-function details({ section, slug }: Params) {
-  const { services, providers } = directory()
+async function details({ section, slug }: Params) {
+  const { services, providers } = await directory()
   const specialty = section === "specialties" ? services.find((s) => s.slug === slug) : undefined
   const provider = isKind(section)
     ? providers.find((p) => p.kind === section && p.id === slug)
     : undefined
-  const guide = section === "blog" && Object.hasOwn(articles, slug) ? content()[slug] : undefined
+  const guide = section === "blog" && Object.hasOwn(articles, slug) ? (await content())[slug] : undefined
   const title = specialty?.name || provider?.name || guide?.title
   return { specialty, provider, guide, title, providers }
 }
 export async function generateMetadata({ params }: Props) {
   const { section, slug } = await params
-  const { title, provider, specialty, guide } = details({ section, slug })
+  const { title, provider, specialty, guide } = await details({ section, slug })
   return {
     title,
     description: (
@@ -101,7 +101,7 @@ function Profile({ p }: { p: Provider }) {
 }
 export default async function Detail({ params }: Props) {
   const { section, slug } = await params
-  const { specialty, provider, guide, title, providers } = details({ section, slug })
+  const { specialty, provider, guide, title, providers } = await details({ section, slug })
   if (!title) notFound()
   const related = providers.filter((p) =>
     specialty
@@ -109,7 +109,7 @@ export default async function Detail({ params }: Props) {
       : provider &&
         provider.kind !== p.kind &&
         provider.city === p.city &&
-        (provider.affiliation === p.name || p.affiliation === provider.name),
+        (provider.hospitalId === p.id || p.hospitalId === provider.id),
   )
   return (
     <>

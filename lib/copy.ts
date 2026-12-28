@@ -38,20 +38,6 @@ export const journey = [
     "Confirm dates with the provider and agree on a follow-up plan with your clinician before travelling home.",
   ],
 ]
-export const packagesList = [
-  [
-    "Consultation planning",
-    "Help finding a provider, checking availability and arranging a first consultation.",
-  ],
-  [
-    "Visit coordination",
-    "A single point of contact for appointments, provider estimates and changes to your itinerary.",
-  ],
-  [
-    "Family support",
-    "Coordination for a parent or relative, with updates shared only with their permission.",
-  ],
-]
 export const pages: Record<string, { title: string; body: string }> = {
   about: {
     title: "About CareRoots",
@@ -87,7 +73,7 @@ export const pages: Record<string, { title: string; body: string }> = {
   },
   retention: {
     title: "Retention and deletion",
-    body: "Ask the team to review, correct or remove an enquiry using its reference. We must confirm identity before discussing it. The local preview stores test enquiries until the development database is cleared. Do not use real patient information in the preview.",
+    body: "Ask the team to review, correct or remove an enquiry using its reference. We must confirm identity before discussing it. The local preview stores test enquiries until the test data is cleared. Do not use real patient information in the preview.",
   },
 }
 export const articles: Record<string, { title: string; body: string }> = {

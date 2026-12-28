@@ -3,10 +3,10 @@ import { directory, preview } from "@/lib/db"
 import { providerPath } from "@/lib/model"
 import { pages, articles } from "@/lib/copy"
 export const dynamic = "force-dynamic"
-export default function sitemap(): MetadataRoute.Sitemap {
+export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   const base = process.env.SITE_URL
   if (!base || preview) return []
-  const { providers, services } = directory()
+  const { providers, services } = await directory()
   return [
     "/",
     "/doctors",

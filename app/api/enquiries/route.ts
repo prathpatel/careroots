@@ -1,6 +1,6 @@
 import { createHash, randomBytes } from "node:crypto"
 import { after } from "next/server"
-import { allowed, atomic, audit, db, directory, intakeOpen, preview } from "@/lib/db"
+import { allowed, audit, db, dbDate, directory, intakeOpen, preview } from "@/lib/db"
 import { formSchema } from "@/lib/enquiry"
 import { consentText } from "@/lib/model"
 import { emailReady, notify } from "@/lib/notify"
@@ -24,7 +24,7 @@ export async function POST(req: Request) {
   const key = createHash("sha256")
     .update(client || "shared")
     .digest("hex")
-  if (!allowed("intake-" + key, 20, 60_000))
+  if (!(await allowed("intake-" + key, 20, 60_000)))
     return reply(429, { error: "Too many attempts. Wait a minute and try again." })
   const result = formSchema.safeParse(await req.json().catch(() => null))
   if (!result.success) {
@@ -37,7 +37,7 @@ export async function POST(req: Request) {
     })
   }
   const { requestId, website, consent, consentVersion, ...fields } = result.data
-  const { providers, services, locations } = directory()
+  const { providers, services, locations } = await directory()
   const provider = providers.find((p) => p.id === fields.provider)
   if (
     (fields.city && !locations.includes(fields.city)) ||
@@ -49,31 +49,46 @@ export async function POST(req: Request) {
       error: "The selected service, city or provider is unavailable. Please choose again.",
     })
   }
-  const details = JSON.stringify({ ...fields, providerName: provider?.name || "" })
+  const { provider: providerKey, city, service, arrival, ...contact } = fields
   const reference = "CR-" + randomBytes(6).toString("hex").toUpperCase()
-  const created = new Date().toISOString()
-  const record = JSON.stringify({
-    version: consentVersion,
-    accepted: consent,
-    text: consentText,
-    at: created,
-  })
-  const prior = atomic(() => {
-    const existing = db()
-      .prepare("SELECT reference,details FROM enquiries WHERE requestId=?")
-      .get(requestId)
-    if (existing) return existing
-    db()
-      .prepare("INSERT INTO enquiries(reference,requestId,created,details,consent) VALUES(?,?,?,?,?)")
-      .run(reference, requestId, created, details, record)
-    db()
-      .prepare("INSERT INTO notifications(reference,state) VALUES(?,?)")
-      .run(reference, emailReady() ? "queued" : "disabled")
-    audit("public", "enquiry received", reference)
+  const requestDigest = createHash("sha256")
+    .update(JSON.stringify({ fields, consentVersion }))
+    .digest("hex")
+  const prior = await db().$transaction(async (tx) => {
+    // PostgreSQL resolves concurrent submissions on the unique request ID.
+    const inserted = await tx.enquiry.createMany({
+      data: [
+        {
+          ...contact,
+          reference,
+          requestId,
+          requestDigest,
+          arrival: dbDate(arrival),
+          city: city || null,
+          service: service || null,
+          providerId: provider && !provider.sample ? providerKey : null,
+          providerName: provider?.name ?? "",
+        },
+      ],
+      skipDuplicates: true,
+    })
+    if (!inserted.count)
+      return tx.enquiry.findUniqueOrThrow({
+        where: { requestId },
+        select: { reference: true, requestDigest: true },
+      })
+    await tx.consent.create({
+      data: { reference, accepted: consent, version: consentVersion, text: consentText },
+    })
+    await tx.patientCase.create({
+      data: { reference, history: { create: { version: 1, status: "New" } } },
+    })
+    await tx.notification.create({ data: { reference, state: emailReady() ? "queued" : "disabled" } })
+    await audit("public", "enquiry received", reference, tx)
   })
   if (prior)
-    return prior.details === details
-      ? reply(200, { reference: String(prior.reference) })
+    return prior.requestDigest === requestDigest
+      ? reply(200, { reference: prior.reference })
       : reply(409, { error: "A different request has already been saved. Please start a new enquiry." })
   if (emailReady()) after(() => notify(reference))
   return reply(201, { reference })

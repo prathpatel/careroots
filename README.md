@@ -6,12 +6,15 @@ An English-language Gujarat healthcare coordination MVP for Indians living abroa
 
 ## Run locally
 
-Use Node.js 24 with npm. From the project root run the following.
+Use Node.js 24, npm and PostgreSQL server tools including pg_config, initdb and pg_ctl. The local setup was tested with PostgreSQL 18 on Linux. Set PG_BIN to the PostgreSQL bin folder if pg_config is unavailable.
 
 ```sh
 npm ci
+npm run db:local
 npm run dev
 ```
+
+The setup command starts a separate loopback PostgreSQL cluster on port 54329, applies pending migrations, and creates a private `.env.development.local`. Existing cluster data is reused. After restarting your machine, run `npm run db:local` again. Use `npm run db:stop` to stop that cluster. No system cluster is modified.
 
 Open [the preview](http://127.0.0.1:3000). Search for dental care in Vadodara, choose an example provider, then request a consultation using fictional details. Keep the reference. No email is sent in development.
 
@@ -37,14 +40,28 @@ npx playwright install chromium
 npm test
 ```
 
-The test suite uses ports 3101 and 3102, a temporary data folder, and the preceding production build. Set `CHROMIUM_BIN` to an installed compatible Chromium executable if required. The tests create disposable staff credentials and synthetic cases. They never use the local staff directory. Run `npm run format` to format source.
+The test suite uses ports 3101 and 3102, two disposable PostgreSQL databases on port 54330 and the preceding production build. Set `CHROMIUM_BIN` to an installed compatible Chromium executable if required. The tests create disposable staff credentials and synthetic cases. They never use the local staff directory. Run `npm run format` to format source.
 
-## Configuration and limits
+## Supabase and Prisma
 
-- Next.js App Router and React render the public pages. Fonts are bundled locally. SQLite uses the Node runtime and private persistent disk. This is a single-instance prototype. Do not deploy it on ephemeral serverless storage or share its database across replicas.
-- The preview accepts JSON only from its own localhost or 127.0.0.1 origin. Keep it on loopback. Contact preferences include Gujarati and Hindi. UI translation and actual language staffing are separate work.
-- Configuration is documented in [.env.example](.env.example). With an approved public number, the contact page links to WhatsApp without transmitting any form values. A contact email adds an email link. No address or number is invented.
-- Production uses separate `care.sqlite` and `staff-production` files. A production-mode account requires passing `production` after the role in the setup command. The default preview uses `preview.sqlite` and `staff-preview`. Do not copy test data or credentials across environments. Keep the entire data directory private and outside the web root. Files contain sensitive information. This version does not encrypt SQLite or stored TOTP seeds at the application layer.
-- With reviewed infrastructure, the production form requires both `ENABLE_INTAKE=true` and an HTTPS `SITE_URL`. Set the canonical URL at build and runtime. Site indexing is disabled by default. Only enable `TRUST_PROXY` if the trusted proxy overwrites the client IP header and direct traffic is blocked. Otherwise intake uses one shared rate bucket.
-- Configuring all three mail variables enables generic staff-only Resend notifications after commit in production. Failed or queued items can be retried in the administrator case view. The dashboard is the source of truth. Delivery, dropped workers, stuck sending states and vendor approval require operational checks.
-- `npm start` serves the production build locally after `npm run build`. Keep live intake closed until the release gates in the PRD are resolved, including approved policies, provider agreements, identity and key management, data protection, monitoring, backups and independent testing. No clinical documents, payments, patient accounts or provider access are supported.
+The production build uses the CareRoots Supabase project in Mumbai. In the [Supabase dashboard](https://supabase.com/dashboard/project/vzvyehimhfnaladegthm/editor), select the **care** schema. The application uses a server-side Prisma client and PostgreSQL driver. No Supabase Data API keys are required. The prior SQLite file is retained locally and is no longer read. No enquiries, staff accounts, content overrides or provider records existed to import.
+
+- [Prisma schema](prisma/schema.prisma) defines 22 application tables. [Initial migration](prisma/migrations/20261228000000_initial/migration.sql) seeds the roles, cities, specialty labels and service packages. Example providers are injected only during development.
+- The private schema excludes Supabase browser roles. The server login `careroots_app` can manage the application records it needs. It has no schema creation privileges and cannot update staff credentials or rewrite existing consent, history or audit rows. See [grants](scripts/grants.mjs). The application enforces per-case access.
+- The restricted runtime URL uses the [transaction pooler](https://supabase.com/docs/guides/database/connecting-to-postgres) on port 6543. The migration account uses the session pooler on 5432. Both use the public Supabase CA certificate in `certs/supabase-ca.crt` for [TLS certificate and hostname validation](https://supabase.com/docs/guides/platform/ssl-enforcement). Renew the CA before expiry or provider rotation.
+- Prisma runs during installation and production builds. Use `npm run db:status` to inspect the configured migration target. Use `npm run db:deploy` for reviewed, pending migrations and role grants. This command targets the hosted database if the private migration environment is installed. Avoid migration reset or schema push on the hosted project.
+- `npm run db:check` checks the restricted login, grants, reference counts and rollback through the production URL. It creates no persistent enquiry or staff data.
+
+### Private configuration on this machine
+
+The ignored file `.env.production.local` contains the restricted DATABASE_URL, STAFF_ENCRYPTION_KEY and the disabled intake switch. Keep the encryption key stable. Losing it prevents decryption of enrolled authenticator seeds. Back up secrets separately in an approved password manager. The Git-ignored `.data/migration.env` contains the privileged DIRECT_URL. Restrict this to trusted migration and provisioning environments. Do not deploy this file to your web host. Never share these values in chat, logs, source control or NEXT_PUBLIC variables.
+
+For production-mode staff provisioning, run `npm run staff:add -- username admin production` from a trusted terminal with both files available. Use an individual username. This inserts a real staff identity. Enrol the authenticator privately. Staff authentication remains application-managed with MFA. No default hosted staff accounts are created.
+
+### Deployment boundary
+
+Use `npm run build` and `npm start` for a local production-mode check with Supabase. This does not publish the site. For hosting, inject production secrets using the host's secret manager, supply an approved HTTPS SITE_URL without a trailing slash, and package the certificate. Never point development or tests at the hosted database.
+
+- Review [.env.example](.env.example) for optional contact and mail configuration. Only enable TRUST_PROXY when an approved proxy overwrites X-Real-IP and direct traffic is blocked. Otherwise intake uses a shared rate bucket.
+- Keep ENABLE_INTAKE false until the launch checks in the PRD are complete. The public intake also requires an HTTPS SITE_URL. Configure and test backups, restores, staff recovery, consent handling, monitoring and retention before handling real enquiries.
+- Production email uses generic staff alerts with no patient details. Failed alerts can be retried from the admin view. Confirm delivery and monitor interrupted sends before launch. Records, patient logins, payments and provider access remain outside this build.

@@ -88,15 +88,15 @@ In the preview, fictional profiles carry example labels, stay outside the editab
 
 ## 05 / Data and security
 
-> The local implementation uses Node.js, Next.js, React, TypeScript and SQLite on one persistent filesystem. Production data protection, operational resilience and hosting review remain open.
+> The Next.js application uses Prisma and PostgreSQL. Development and browser tests use isolated local databases. The production configuration connects to a private schema in Supabase Mumbai. Real intake remains closed.
 
 ### D01 | Current schema
 
-- **enquiries** reference primary key, unique requestId, created UTC timestamp, details JSON, consent JSON with version, text and timestamp, status, assigned username, nextAction and integer version.
-- **notifications** reference primary and foreign key to enquiries, state and attempts. States include disabled, queued, sending, sent and failed. Staff email is optional. Add a worker lease and recovery for interrupted sends.
-- **providers** UUID primary key and profile JSON with kind, location, service slugs, public attributes, registration, source, checked and expiry dates, publication state and sample flag.
-- **content** slug primary key, title and body. **audit** event ID, timestamp, actor, action and subject. Record changes and sensitive reads without medical or contact details in the event description.
-- **sessions** token digest primary key, username and expiry. **limits** bucket key, request count and expiry. Restricted account files hold role, password hash, salt and authenticator seed. Separate preview and production storage.
+- **Enquiries and consent.** enquiries stores a unique request ID, digest, public reference, contact and visit fields and optional provider link. consents keeps the accepted text, version and time plus a separate withdrawal record if needed.
+- **Coordination.** patient_cases tracks stage, owner, next action and version. case_history keeps every version. notifications tracks delivery and attempts. The initial write includes an audit event.
+- **Directory.** providers holds shared details. doctors and hospitals link through doctor_hospitals. Each has a specialty join table. provider_checks records the reviewer, identifier, source and expiry. cities and specialties supply lookup keys.
+- **Content and audit.** website_content stores approved page overrides. service_packages supplies public offers. audit_logs stores actor, action, time and subject. Keep contact details and medical information out of event descriptions.
+- **Access.** users holds password hashes and encrypted authenticator seeds. staff_profiles links roles to usernames. sessions records token digests and expiry. limits counts requests. The restricted runtime role cannot edit staff credentials or overwrite history.
 
 ### D02 | Before live processing
 

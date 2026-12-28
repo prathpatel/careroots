@@ -1,0 +1,299 @@
+generator client {
+  provider     = "prisma-client"
+  output       = "../generated/prisma"
+  moduleFormat = "esm"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+model Role {
+  name  String         @id
+  staff StaffProfile[]
+
+  @@map("roles")
+}
+
+model User {
+  username     String        @id
+  passwordHash String
+  salt         String
+  otpEncrypted String
+  active       Boolean       @default(true)
+  created      DateTime      @default(now()) @db.Timestamptz(3)
+  staff        StaffProfile?
+  sessions     Session[]
+
+  @@map("users")
+}
+
+model StaffProfile {
+  username        String          @id
+  user            User            @relation(fields: [username], references: [username])
+  role            String
+  permission      Role            @relation(fields: [role], references: [name])
+  cases           PatientCase[]
+  updates         CaseHistory[]   @relation("updatedBy")
+  assignedHistory CaseHistory[]   @relation("assignedTo")
+  checks          ProviderCheck[]
+
+  @@map("staff_profiles")
+}
+
+model Session {
+  digest  String   @id
+  actor   String
+  user    User     @relation(fields: [actor], references: [username], onDelete: Cascade)
+  expires DateTime @db.Timestamptz(3)
+
+  @@index([expires])
+  @@map("sessions")
+}
+
+model Limit {
+  key     String   @id
+  count   Int
+  expires DateTime @db.Timestamptz(3)
+
+  @@index([expires])
+  @@map("limits")
+}
+
+model City {
+  name      String     @id
+  providers Provider[]
+  enquiries Enquiry[]
+
+  @@map("cities")
+}
+
+model Specialty {
+  slug      String              @id
+  name      String              @unique
+  doctors   DoctorSpecialty[]
+  hospitals HospitalSpecialty[]
+  enquiries Enquiry[]
+
+  @@map("specialties")
+}
+
+enum ProviderStatus {
+  draft
+  published
+  inactive
+}
+
+enum ProviderKind {
+  doctors
+  hospitals
+}
+
+model Provider {
+  id           String         @id @default(uuid()) @db.Uuid
+  name         String
+  kind         ProviderKind
+  status       ProviderStatus @default(draft)
+  city         String
+  location     City           @relation(fields: [city], references: [name])
+  languages    String
+  description  String
+  methods      String
+  availability String
+  fee          String
+  address      String
+  contact      String
+  doctor       Doctor?
+  hospital     Hospital?
+  verification ProviderCheck?
+  enquiries    Enquiry[]
+
+  @@index([status, kind, city])
+  @@map("providers")
+}
+
+// A verified registration or facility identity is distinct from accreditation.
+model ProviderCheck {
+  providerId   String        @id @db.Uuid
+  provider     Provider      @relation(fields: [providerId], references: [id], onDelete: Cascade)
+  registration String
+  source       String
+  checked      DateTime?     @db.Date
+  expires      DateTime?     @db.Date
+  reviewer     String?
+  staff        StaffProfile? @relation(fields: [reviewer], references: [username])
+
+  @@index([expires])
+  @@map("provider_checks")
+}
+
+model Doctor {
+  id                  String            @id @db.Uuid
+  provider            Provider          @relation(fields: [id], references: [id], onDelete: Cascade)
+  qualification       String
+  externalAffiliation String
+  affiliations        DoctorHospital[]
+  services            DoctorSpecialty[]
+
+  @@map("doctors")
+}
+
+model Hospital {
+  id           String              @id @db.Uuid
+  provider     Provider            @relation(fields: [id], references: [id], onDelete: Cascade)
+  facilities   String
+  affiliations DoctorHospital[]
+  services     HospitalSpecialty[]
+
+  @@map("hospitals")
+}
+
+model DoctorHospital {
+  doctorId   String   @db.Uuid
+  hospitalId String   @db.Uuid
+  doctor     Doctor   @relation(fields: [doctorId], references: [id], onDelete: Cascade)
+  hospital   Hospital @relation(fields: [hospitalId], references: [id], onDelete: Cascade)
+
+  @@id([doctorId, hospitalId])
+  @@index([hospitalId])
+  @@map("doctor_hospitals")
+}
+
+model DoctorSpecialty {
+  doctorId  String    @db.Uuid
+  slug      String
+  doctor    Doctor    @relation(fields: [doctorId], references: [id], onDelete: Cascade)
+  specialty Specialty @relation(fields: [slug], references: [slug])
+
+  @@id([doctorId, slug])
+  @@index([slug])
+  @@map("doctor_specialties")
+}
+
+model HospitalSpecialty {
+  hospitalId String    @db.Uuid
+  slug       String
+  hospital   Hospital  @relation(fields: [hospitalId], references: [id], onDelete: Cascade)
+  specialty  Specialty @relation(fields: [slug], references: [slug])
+
+  @@id([hospitalId, slug])
+  @@index([slug])
+  @@map("hospital_specialties")
+}
+
+model Enquiry {
+  reference     String        @id
+  requestId     String        @unique @db.Uuid
+  requestDigest String
+  created       DateTime      @default(now()) @db.Timestamptz(3)
+  name          String
+  email         String
+  country       String        @db.Char(2)
+  phone         String
+  dial          String
+  channel       String
+  time          String
+  timezone      String
+  language      String
+  arrival       DateTime?     @db.Date
+  city          String?
+  location      City?         @relation(fields: [city], references: [name])
+  service       String?
+  specialty     Specialty?    @relation(fields: [service], references: [slug])
+  providerId    String?       @db.Uuid
+  provider      Provider?     @relation(fields: [providerId], references: [id])
+  providerName  String
+  consents      Consent[]
+  notification  Notification?
+  careCase      PatientCase?
+
+  @@index([created])
+  @@map("enquiries")
+}
+
+model Consent {
+  reference String
+  enquiry   Enquiry  @relation(fields: [reference], references: [reference])
+  accepted  Boolean
+  version   String
+  text      String
+  at        DateTime @default(now()) @db.Timestamptz(3)
+
+  @@id([reference, accepted])
+  @@map("consents")
+}
+
+model PatientCase {
+  reference   String        @id
+  enquiry     Enquiry       @relation(fields: [reference], references: [reference])
+  status      String        @default("New")
+  assigned    String?
+  coordinator StaffProfile? @relation(fields: [assigned], references: [username])
+  nextAction  DateTime?     @db.Date
+  version     Int           @default(1)
+  history     CaseHistory[]
+
+  @@index([assigned, status, nextAction])
+  @@map("patient_cases")
+}
+
+model CaseHistory {
+  reference   String
+  careCase    PatientCase   @relation(fields: [reference], references: [reference])
+  version     Int
+  at          DateTime      @default(now()) @db.Timestamptz(3)
+  actor       String?
+  staff       StaffProfile? @relation("updatedBy", fields: [actor], references: [username])
+  assigned    String?
+  coordinator StaffProfile? @relation("assignedTo", fields: [assigned], references: [username])
+  status      String
+  nextAction  DateTime?     @db.Date
+
+  @@id([reference, version])
+  @@map("case_history")
+}
+
+enum Delivery {
+  disabled
+  queued
+  sending
+  sent
+  failed
+}
+
+model Notification {
+  reference String   @id
+  enquiry   Enquiry  @relation(fields: [reference], references: [reference])
+  state     Delivery
+  attempts  Int      @default(0)
+
+  @@index([state])
+  @@map("notifications")
+}
+
+model Content {
+  slug  String @id
+  title String
+  body  String
+
+  @@map("website_content")
+}
+
+model ServicePackage {
+  position    Int    @id
+  title       String
+  description String
+
+  @@map("service_packages")
+}
+
+model Audit {
+  id      BigInt   @id @default(autoincrement())
+  at      DateTime @default(now()) @db.Timestamptz(3)
+  actor   String
+  event   String
+  subject String
+
+  @@index([subject, at])
+  @@map("audit_logs")
+}

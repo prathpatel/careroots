@@ -5,8 +5,8 @@ import { directory } from "@/lib/db"
 import { Finder } from "./search"
 import { ProviderCard } from "./sections"
 
-export function Directory({ kind, filters }: { kind: Kind; filters: Query }) {
-  const { providers, locations, services } = directory()
+export async function Directory({ kind, filters }: { kind: Kind; filters: Query }) {
+  const { providers, locations, services } = await directory()
   const isDoc = kind === "doctors"
   const [q, city, service, language, mode, hospital, qualification, verified, availability] = [
     "q",

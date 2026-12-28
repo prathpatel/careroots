@@ -1,11 +1,13 @@
 import { defineConfig } from "@playwright/test"
-import { mkdtempSync } from "node:fs"
-import { tmpdir } from "node:os"
-import { join } from "node:path"
-const dir = (process.env.CARE_TEST_DIR ||= mkdtempSync(join(tmpdir(), "careroots-test-")))
+if (
+  !process.env.CARE_TEST_PRODUCTION ||
+  !process.env.DATABASE_URL?.startsWith("postgresql://careroots_app:") ||
+  !process.env.DATABASE_URL.endsWith("@127.0.0.1:54330/careroots_test")
+)
+  throw Error("Run npm test to isolate the test databases.")
 const baseURL = "http://127.0.0.1:3101"
 const env = {
-  DATA_DIR: dir,
+  DIRECT_URL: "",
   ENABLE_INTAKE: "false",
   NEXT_TELEMETRY_DISABLED: "1",
   RESEND_API_KEY: "",
@@ -19,6 +21,10 @@ export default defineConfig({
   use: { baseURL, launchOptions: { executablePath: process.env.CHROMIUM_BIN } },
   webServer: [
     { command: "npm run dev -- -p 3101", url: baseURL, env: { ...env, CARE_E2E: "1" } },
-    { command: "npm run start -- -p 3102", url: "http://127.0.0.1:3102", env },
+    {
+      command: "npm run start -- -p 3102",
+      url: "http://127.0.0.1:3102",
+      env: { ...env, DATABASE_URL: process.env.CARE_TEST_PRODUCTION },
+    },
   ],
 })

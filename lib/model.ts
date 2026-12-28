@@ -95,6 +95,7 @@ export type Provider = {
   services: string[]
   languages: string
   description: string
+  hospitalId?: string
   affiliation: string
   qualification: string
   methods: string

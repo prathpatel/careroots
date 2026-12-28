@@ -3,13 +3,13 @@ import Link from "next/link"
 import { directory } from "@/lib/db"
 import { pages } from "@/lib/copy"
 export const dynamic = "force-dynamic"
-export default function SiteLayout({ children }: { children: React.ReactNode }) {
+export default async function SiteLayout({ children }: { children: React.ReactNode }) {
   return (
     <>
       <a href="#main" className="skip">
         Skip to content
       </a>
-      <Header services={directory().services} />
+      <Header services={(await directory()).services} />
       <main id="main">{children}</main>
       <footer>
         <div className="wrap">

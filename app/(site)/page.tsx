@@ -13,8 +13,8 @@ import {
 } from "@/components/sections"
 
 export const metadata = { alternates: { canonical: "/" } }
-export default function Home() {
-  const { services, locations, providers } = directory()
+export default async function Home() {
+  const { services, locations, providers } = await directory()
   return (
     <>
       <section className="hero">

@@ -7,7 +7,7 @@ import VisitForm from "@/components/visit-form"
 export const metadata = { title: "Plan your healthcare visit", alternates: { canonical: "/plan" } }
 export default async function Plan({ searchParams }: { searchParams: Promise<Query> }) {
   const query = await searchParams
-  const { locations, services, providers } = directory()
+  const { locations, services, providers } = await directory()
   const provider = providers.find((p) => p.id === param(query.provider))
   const city = provider?.city || locations.find((c) => c === param(query.city)) || ""
   const service = services.find((s) => s.slug === param(query.service))?.slug || ""

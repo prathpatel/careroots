@@ -4,6 +4,8 @@ const config: NextConfig = {
   devIndicators: false,
   distDir: process.env.CARE_E2E === "1" ? ".next-e2e" : ".next",
   poweredByHeader: false,
+  outputFileTracingIncludes: { "/*": ["./certs/supabase-ca.crt"] },
+  outputFileTracingExcludes: { "/*": ["./.data/**/*", "./.env*", "./supabase/.temp/**/*"] },
   async headers() {
     return [
       {
